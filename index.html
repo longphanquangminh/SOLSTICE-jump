@@ -1,0 +1,1780 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SOLSTICE — A Game of Light & Time</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body{
+    width:100%; height:100%; background:#05060f; overflow:hidden;
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  #wrap{
+    position:fixed; inset:0; display:flex; align-items:center; justify-content:center;
+    background:
+      radial-gradient(1200px 700px at 50% -10%, #14183a 0%, #07091a 55%, #04050d 100%);
+  }
+  #stage{
+    position:relative;
+    width:min(96vw, 170vh);
+    aspect-ratio: 16 / 9;
+    border-radius:14px;
+    overflow:hidden;
+    box-shadow: 0 30px 80px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.05) inset;
+  }
+  canvas{ display:block; width:100%; height:100%; image-rendering:auto; }
+  #mute{
+    position:absolute; top:12px; right:12px; z-index:5;
+    width:38px; height:38px; border-radius:10px; cursor:pointer;
+    background:rgba(10,12,28,.55); border:1px solid rgba(255,255,255,.14);
+    color:#dfe6ff; font-size:18px; display:flex; align-items:center; justify-content:center;
+    backdrop-filter: blur(6px); transition:transform .12s ease, background .12s ease;
+    user-select:none;
+  }
+  #mute:hover{ transform:translateY(-1px); background:rgba(20,24,50,.7); }
+  #hint{
+    position:absolute; left:50%; bottom:10px; transform:translateX(-50%);
+    z-index:5; color:rgba(223,230,255,.55); font-size:12px; letter-spacing:.4px;
+    pointer-events:none; text-align:center; width:100%;
+  }
+  #ai-gear{
+    position:absolute; top:12px; left:12px; z-index:6;
+    height:38px; padding:0 12px; border-radius:10px; cursor:pointer;
+    background:rgba(10,12,28,.55); border:1px solid rgba(255,255,255,.14);
+    color:#dfe6ff; font-size:13px; font-weight:600; letter-spacing:.3px;
+    display:flex; align-items:center; gap:6px; backdrop-filter:blur(6px);
+    transition:transform .12s ease, background .12s ease;
+  }
+  #ai-gear:hover{ transform:translateY(-1px); background:rgba(20,24,50,.7); }
+  #ai-gear .dot{ width:8px; height:8px; border-radius:50%; background:#6b7280; box-shadow:0 0 8px rgba(0,0,0,.4); }
+  #ai-gear.on .dot{ background:#5fd08a; box-shadow:0 0 10px #5fd08a; }
+  #ai-panel{
+    position:absolute; top:58px; left:12px; z-index:7; width:min(340px, 80%);
+    background:rgba(14,17,34,.96); border:1px solid rgba(255,255,255,.14);
+    border-radius:14px; padding:16px; color:#e8ecff;
+    box-shadow:0 20px 60px rgba(0,0,0,.55); backdrop-filter:blur(10px);
+    font-size:13px; line-height:1.5;
+  }
+  #ai-panel[hidden]{ display:none; }
+  #ai-panel h3{ font-size:15px; margin-bottom:6px; color:#fff; }
+  #ai-panel p{ color:rgba(220,228,255,.7); margin-bottom:10px; }
+  #ai-panel label{ display:block; margin:8px 0 4px; color:rgba(220,228,255,.85); font-weight:600; }
+  #ai-panel label.row{ display:flex; align-items:center; gap:8px; font-weight:500; }
+  #ai-panel input[type=text], #ai-panel input[type=password]{
+    width:100%; padding:8px 10px; border-radius:8px; border:1px solid rgba(255,255,255,.18);
+    background:rgba(0,0,0,.3); color:#fff; font-size:13px; outline:none;
+  }
+  #ai-panel input:focus{ border-color:#8fb6ff; }
+  #ai-panel .btns{ display:flex; gap:8px; margin-top:14px; }
+  #ai-panel button{
+    flex:1; padding:9px 0; border-radius:8px; border:1px solid rgba(255,255,255,.16);
+    background:#2a3566; color:#fff; font-weight:600; cursor:pointer; font-size:13px;
+  }
+  #ai-panel button.secondary{ background:rgba(255,255,255,.06); }
+  #ai-panel button:hover{ filter:brightness(1.12); }
+  #ai-status{ margin-top:10px; font-size:12px; color:rgba(180,200,255,.8); min-height:16px; }
+</style>
+<style>
+.ha-img-placeholder{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:6px;background:#f4f4f5;border:1px dashed #d4d4d8;border-radius:8px;color:#71717a;font-size:12px;font-family:system-ui,sans-serif;min-height:80px;padding:16px;box-sizing:border-box;animation:ha-img-pulse 1.5s ease-in-out infinite}
+.ha-img-placeholder.ha-failed{animation:none;opacity:.7}
+@keyframes ha-img-pulse{0%,100%{opacity:1}50%{opacity:.5}}
+@media(prefers-color-scheme:dark){.ha-img-placeholder{background:#27272a;border-color:#3f3f46;color:#a1a1aa}}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="stage">
+    <canvas id="game" width="1280" height="720"></canvas>
+    <div id="mute" title="Mute / Unmute (M)">🔊</div>
+    <button id="ai-gear" title="AI realm generation (Google Gemini)"><span class="dot"></span><span>AI</span></button>
+    <div id="ai-panel" hidden>
+      <h3>✦ Gemini realm generation</h3>
+      <p>Endless Mode can ask Google&nbsp;Gemini to invent brand-new maps. No key? The game still runs forever on its built-in realm pool — AI is purely a bonus.</p>
+      <label for="ai-key">Gemini API key <span style="font-weight:400;opacity:.6">(stored only in your browser)</span></label>
+      <input id="ai-key" type="password" placeholder="AIza…" autocomplete="off" spellcheck="false">
+      <label for="ai-model">Model</label>
+      <input id="ai-model" type="text" placeholder="gemini-3.5-flash" autocomplete="off" spellcheck="false">
+      <label class="row"><input id="ai-enabled" type="checkbox"> Use Gemini to generate Endless realms</label>
+      <div id="ai-status"></div>
+      <div class="btns">
+        <button id="ai-save">Save</button>
+        <button id="ai-close" class="secondary">Close</button>
+      </div>
+    </div>
+    <div id="hint">Click the game once if keys don't respond</div>
+  </div>
+</div>
+<script>
+(() => {
+"use strict";
+
+// ============================================================
+//  SOLSTICE — A Game of Light & Time
+//  Built for the DEV June Solstice Game Jam 2026.
+//  Single-file Canvas2D puzzle-platformer. No external assets.
+// ============================================================
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const VW = canvas.width;   // virtual width
+const VH = canvas.height;  // virtual height
+
+// ---- Tunable constants ----
+const T = 56;                 // tile size (px, virtual)
+const GRAV = 3050;            // gravity px/s^2
+const RUN = 300;              // max run speed
+const GROUND_ACCEL = 2600;
+const AIR_ACCEL = 1900;
+const FRICTION = 2600;
+const JUMP_V = 880;           // jump impulse
+const MAX_FALL = 1150;
+const COYOTE = 0.10;          // sec
+const JUMP_BUFFER = 0.12;     // sec
+const PHASE_FADE = 0.34;      // visual crossfade duration
+
+// ---- Input ----
+const keys = {};
+const pressed = {};
+function keyDown(e){
+  const tn = e.target && e.target.tagName;
+  if(tn==='INPUT' || tn==='TEXTAREA') return;   // let the AI settings panel receive typing
+  const k = norm(e);
+  if(k){
+    if(!keys[k]) pressed[k] = true;
+    keys[k] = true;
+    if(['left','right','up','down','jump','shift'].includes(k)) e.preventDefault();
+  }
+}
+function keyUp(e){ const k = norm(e); if(k) keys[k] = false; }
+function norm(e){
+  switch(e.code){
+    case 'ArrowLeft': case 'KeyA': return 'left';
+    case 'ArrowRight': case 'KeyD': return 'right';
+    case 'ArrowUp': case 'KeyW': return 'up';
+    case 'ArrowDown': case 'KeyS': return 'down';
+    case 'Space': return 'jump';
+    case 'ShiftLeft': case 'ShiftRight': case 'KeyJ': case 'KeyF': return 'shift';
+    case 'Enter': case 'NumpadEnter': return 'enter';
+    case 'KeyR': return 'restart';
+    case 'KeyM': return 'mute';
+    case 'KeyE': return 'endless';
+    case 'Escape': return 'esc';
+  }
+  return null;
+}
+window.addEventListener('keydown', keyDown);
+window.addEventListener('keyup', keyUp);
+canvas.setAttribute('tabindex','0');
+canvas.addEventListener('mousedown', ()=>{ canvas.focus(); initAudio(); });
+window.addEventListener('mousedown', initAudio, {once:true});
+
+// ============================================================
+//  AUDIO  (tiny WebAudio synth)
+// ============================================================
+let actx = null, masterGain = null, muted = false;
+function initAudio(){
+  if(actx) return;
+  try{
+    actx = new (window.AudioContext || window.webkitAudioContext)();
+    masterGain = actx.createGain();
+    masterGain.gain.value = muted ? 0 : 0.35;
+    masterGain.connect(actx.destination);
+  }catch(e){ actx = null; }
+}
+function tone(freq, dur, type='sine', vol=0.5, slideTo=null){
+  if(!actx || muted) return;
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = type; o.frequency.value = freq;
+  if(slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, actx.currentTime + dur);
+  g.gain.setValueAtTime(0.0001, actx.currentTime);
+  g.gain.exponentialRampToValueAtTime(vol, actx.currentTime + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + dur);
+  o.connect(g); g.connect(masterGain);
+  o.start(); o.stop(actx.currentTime + dur + 0.02);
+}
+function chord(freqs, dur, type='triangle', vol=0.34){ freqs.forEach((f,i)=> setTimeout(()=>tone(f,dur,type,vol), i*70)); }
+const sfx = {
+  jump(){ tone(420, 0.16, 'triangle', 0.4, 700); },
+  shiftDay(){ tone(330, 0.30, 'sine', 0.4, 720); tone(495,0.30,'sine',0.18,990); },
+  shiftNight(){ tone(520, 0.30, 'sine', 0.4, 230); tone(390,0.30,'sine',0.18,180); },
+  collect(){ tone(880, 0.12, 'triangle', 0.35, 1320); },
+  deny(){ tone(160, 0.16, 'sawtooth', 0.25, 110); },
+  die(){ tone(300, 0.5, 'sawtooth', 0.4, 70); },
+  win(){ chord([523,659,784,1047], 0.5, 'triangle', 0.4); },
+  step(){ /* reserved */ }
+};
+const muteBtn = document.getElementById('mute');
+function toggleMute(){
+  muted = !muted;
+  if(masterGain) masterGain.gain.value = muted ? 0 : 0.35;
+  muteBtn.textContent = muted ? '🔈' : '🔊';
+}
+muteBtn.addEventListener('click', ()=>{ initAudio(); toggleMute(); });
+
+// ============================================================
+//  LEVELS
+//  Legend:
+//   #  stone (solid in both phases)
+//   S  sun block  (solid only in DAY)
+//   M  moon block (solid only in NIGHT)
+//   W  water/ice  (DAY: deadly water | NIGHT: solid ice)
+//   ^  spikes (always deadly)
+//   o  sun mote (collectible)
+//   P  player start
+//   E  Solstice Shrine (level exit)
+//   .  empty
+//  Levels start in DAY unless noted.
+// ============================================================
+const LEVELS = [
+  {
+    name: "I · First Light",
+    sub: "Press SHIFT to turn Day into Night",
+    startDay: true,
+    tip: "Shift to NIGHT: the moon-bridge AND the moon-steps appear.",
+    rows: [
+      "..........................",
+      "..........................",
+      "..........................",
+      "..........................",
+      ".....o....................",
+      "..........................",
+      ".....M............o.......",
+      "....MM.....o..............",
+      ".P.MMM..............E.....",
+      "########MMMMMMMM##########",
+    ]
+  },
+  {
+    name: "II · Meltwater",
+    sub: "Water drowns by day, freezes by night",
+    startDay: true,
+    tip: "Shift reveals moon-steps; freeze the water; climb to the Shrine.",
+    rows: [
+      "......................",
+      "......................",
+      "......................",
+      "......................",
+      "......................",
+      "...................o..",
+      ".....o...............#",
+      "....................E#",
+      ".....M.............###",
+      "....MM..o.........####",
+      ".P.MMM...........#####",
+      "##########WWWWWW######",
+    ]
+  },
+  {
+    name: "III · Twilight Rhythm",
+    sub: "Sun-stone by day, moon-stone by night",
+    startDay: true,
+    tip: "Hop for the motes; shift on the safe grey stone.",
+    rows: [
+      "...................................",
+      "...................................",
+      "...................................",
+      "...................................",
+      "...................................",
+      "..o.....o.....o...........o........",
+      ".P...............................E.",
+      "####SSS###MMM###SSS###MMM###SSS####",
+      "...................................",
+    ]
+  },
+  {
+    name: "IV · Frostfall",
+    sub: "Everything you have learned, together",
+    startDay: true,
+    tip: "Moon-steps hide in daylight — SHIFT to reveal and climb them.",
+    rows: [
+      "..........................",
+      "..........................",
+      "..........................",
+      "..........................",
+      "..........................",
+      "..........................",
+      "....o..................o.#",
+      "........................E#",
+      "....M..................###",
+      "...MM.....o...........####",
+      ".PMMM................#####",
+      "#####^###SSSS###WWWW######",
+    ]
+  },
+  {
+    name: "V · The Longest Day",
+    sub: "Reach the great Shrine and free the sun",
+    startDay: true,
+    tip: "Read the ground, choose your light, leap for every mote.",
+    rows: [
+      "......................................",
+      "......................................",
+      "......................................",
+      "......................................",
+      "......................................",
+      ".....................................#",
+      "...................................oE#",
+      "...................................###",
+      "..................................####",
+      "..o.............o.....o.....o....#####",
+      ".P..............................######",
+      "####^###WWWW###SSS###MMM###SSS########",
+    ]
+  },
+];
+const SAMPLE_POOL = [
+  {
+    name: "Moonlit Crossing",
+    sub: "Cross the gap by moonlight",
+    startDay: true,
+    tip: "A pit becomes a bridge at NIGHT.",
+    rows: [
+      ".....................",
+      ".....................",
+      ".....................",
+      ".....................",
+      ".....................",
+      "...................o.",
+      ".............o......#",
+      "...................E#",
+      ".............M....###",
+      "..o......o..MM...####",
+      ".P.........MMM..#####",
+      "###MMMMM#############",
+    ]
+  },
+  {
+    name: "Frozen Banks",
+    sub: "Two channels of meltwater",
+    startDay: true,
+    tip: "Freeze both pools at NIGHT.",
+    rows: [
+      ".....................",
+      ".....................",
+      ".....................",
+      ".....................",
+      ".....................",
+      "...................o.",
+      "....................#",
+      "...................E#",
+      "..................###",
+      "..o.....o......o.####",
+      ".P..............#####",
+      "###WWWW###WWWW#######",
+    ]
+  },
+  {
+    name: "Sun & Moon Steps",
+    sub: "A rhythm of light",
+    startDay: true,
+    tip: "Stand on grey stone before you shift.",
+    rows: [
+      "..........................",
+      "..........................",
+      "..........................",
+      "..........................",
+      "..........................",
+      "........................o.",
+      ".........................#",
+      "........................E#",
+      ".......................###",
+      "..o.....o.....o.......####",
+      ".P...................#####",
+      "####SSS###MMM###SSS#######",
+    ]
+  },
+  {
+    name: "Thorn Path",
+    sub: "Mind the spikes",
+    startDay: true,
+    tip: "Leap the thorns; freeze the water.",
+    rows: [
+      "......................",
+      "......................",
+      "......................",
+      "......................",
+      "......................",
+      "....................o.",
+      ".....................#",
+      "....................E#",
+      "...................###",
+      "..o......o........####",
+      ".P...............#####",
+      "###^###^###WWWW#######",
+    ]
+  },
+  {
+    name: "Hidden Steps",
+    sub: "Reveal what daylight conceals",
+    startDay: true,
+    tip: "SHIFT to summon the moon-steps.",
+    rows: [
+      ".....................",
+      ".....................",
+      ".....................",
+      ".....................",
+      ".....................",
+      "...................o.",
+      ".....o..............#",
+      "...................E#",
+      ".....M............###",
+      "..o.MM..o........####",
+      ".P.MMM..........#####",
+      "#########MMMMM#######",
+    ]
+  },
+  {
+    name: "Long Marsh",
+    sub: "Water, then a moonlit gap",
+    startDay: true,
+    tip: "Stay in NIGHT across the marsh.",
+    rows: [
+      ".......................",
+      ".......................",
+      ".......................",
+      ".......................",
+      ".......................",
+      ".....................o.",
+      "......................#",
+      ".....................E#",
+      "....................###",
+      "..o......o.........####",
+      ".P................#####",
+      "###WWWWW###MMMMM#######",
+    ]
+  },
+  {
+    name: "Twin Pillars",
+    sub: "Light, dark, then a thaw",
+    startDay: true,
+    tip: "Alternate phases, then freeze the pool.",
+    rows: [
+      "...........................",
+      "...........................",
+      "...........................",
+      "...........................",
+      "...........................",
+      ".........................o.",
+      "..........................#",
+      ".........................E#",
+      "........................###",
+      "..o.....o.....o........####",
+      ".P....................#####",
+      "####MMM###SSS###WWWW#######",
+    ]
+  },
+  {
+    name: "Gauntlet",
+    sub: "Everything at once",
+    startDay: true,
+    tip: "Thorns, ice, hidden steps, sun-floor.",
+    rows: [
+      "............................",
+      "............................",
+      "............................",
+      "............................",
+      "............................",
+      "..........................o.",
+      "...............o...........#",
+      "..........................E#",
+      "...............M.........###",
+      "..o........o..MM........####",
+      ".P...........MMM.......#####",
+      "###^##WWWW########SSS#######",
+    ]
+  },
+];
+
+// ============================================================
+//  LEVEL PARSING (auto-pads rows so length mismatches never crash)
+// ============================================================
+function parseLevel(def){
+  const raw = def.rows.slice();
+  const w = raw.reduce((m,r)=>Math.max(m, r.length), 0);
+  const grid = raw.map(r => r.padEnd(w, '.'));
+  const cols = w, rows = grid.length;
+  let start = {x: T*2, y: 0};
+  const motes = [];
+  let shrine = null;
+  const solidGrid = grid.map(r => r.split(''));
+  for(let r=0;r<rows;r++){
+    for(let c=0;c<cols;c++){
+      const ch = grid[r][c];
+      if(ch === 'P'){ start = {x: c*T + (T-PW)/2, y: r*T + (T-PH)}; solidGrid[r][c]='.'; }
+      else if(ch === 'o'){ motes.push({x: c*T+T/2, y: r*T+T/2, got:false, bob: Math.random()*6.28}); solidGrid[r][c]='.'; }
+      else if(ch === 'E'){ shrine = {x: c*T+T/2, y: r*T+T/2, c, r}; solidGrid[r][c]='.'; }
+    }
+  }
+  return {def, grid: solidGrid, cols, rows, start, motes, shrine,
+          pxW: cols*T, pxH: rows*T};
+}
+
+// type queries on the parsed grid
+function tileAt(L, c, r){
+  if(c<0 || c>=L.cols) return '#';   // side walls
+  if(r<0) return '.';                // open sky
+  if(r>=L.rows) return '.';          // open below (fall)
+  return L.grid[r][c];
+}
+function isSolid(L, c, r, day){
+  const ch = tileAt(L,c,r);
+  switch(ch){
+    case '#': return true;
+    case 'S': return day;
+    case 'M': return !day;
+    case 'W': return !day;     // ice at night
+    default: return false;
+  }
+}
+function isDeadly(L, c, r, day){
+  const ch = tileAt(L,c,r);
+  if(ch === '^') return true;
+  if(ch === 'W' && day) return true;  // open water by day
+  return false;
+}
+
+// ============================================================
+//  PLAYER
+// ============================================================
+const PW = 30, PH = 42;  // player collision box
+const player = {
+  x:0, y:0, vx:0, vy:0, onGround:false,
+  coyote:0, jumpBuf:0, face:1, squash:1, anim:0, jumpHeld:false
+};
+
+// ============================================================
+//  AI LEVEL GENERATION (Gemini) + robust fallback
+//  Per realm:  Gemini  ->  unused sample realm  ->  random reuse.
+//  Every candidate is validated by an in-game reachability check, so a
+//  level is only played if its Shrine is reachable; unreachable motes are
+//  stripped so 100% is always attainable. The game NEVER blocks on the
+//  network — failures/timeouts/no-key fall through instantly to fallback.
+// ============================================================
+const LEGAL_TILES = new Set(['#','S','M','W','^','o','P','E','.']);
+
+// in-game phase-aware reachability validator (mirrors the offline reach.js)
+function validateLevel(rawRows){
+  if(!Array.isArray(rawRows) || rawRows.length < 4) return {ok:false};
+  let rows = rawRows.map(r => String(r==null?'':r));
+  const w = Math.min(48, Math.max(...rows.map(r=>r.length), 1));
+  const h = Math.min(16, rows.length);
+  rows = rows.slice(0,h).map(r => r.padEnd(w,'.').slice(0,w).split('').map(ch=> LEGAL_TILES.has(ch)?ch:'.').join(''));
+  const g = rows.map(r=>r.split(''));
+  const pen=[], een=[];
+  for(let r=0;r<h;r++) for(let c=0;c<w;c++){ if(g[r][c]==='P')pen.push([r,c]); if(g[r][c]==='E')een.push([r,c]); }
+  if(!pen.length || !een.length) return {ok:false};
+  for(let i=1;i<pen.length;i++) g[pen[i][0]][pen[i][1]]='.';
+  for(let i=1;i<een.length;i++) g[een[i][0]][een[i][1]]='.';
+  const start=pen[0], shrine=een[0];
+  const wk = g.map(row=>row.map(ch=> (ch==='P'||ch==='E'||ch==='o')?'.':ch));
+  const solid=(r,c,day)=>{ if(c<0||c>=w)return true; if(r<0||r>=h)return false; const x=wk[r][c]; return x==='#'||(x==='S'&&day)||(x==='M'&&!day)||(x==='W'&&!day); };
+  const deadly=(r,c,day)=>{ if(r<0||r>=h||c<0||c>=w)return false; const x=wk[r][c]; return x==='^'||(x==='W'&&day); };
+  const bodyOk=(r,c,day)=> r>=0 && !solid(r,c,day) && !deadly(r,c,day);
+  const stand=(r,c,day)=> r>=0&&r<h && bodyOk(r,c,day) && solid(r+1,c,day);
+  const fall=(r,c,day)=>{ for(let rr=r;rr<h;rr++){ if(!bodyOk(rr,c,day))return null; if(solid(rr+1,c,day))return [rr,c]; } return null; };
+  const SD=true;
+  const s0 = stand(start[0],start[1],SD)?start:fall(start[0],start[1],SD);
+  if(!s0) return {ok:false};
+  const seen=new Set(), q=[]; const key=(r,c,d)=>r+','+c+','+(d?1:0);
+  const push=(r,c,d)=>{ if(!stand(r,c,d))return; const kk=key(r,c,d); if(!seen.has(kk)){seen.add(kk);q.push([r,c,d]);} };
+  push(s0[0],s0[1],SD);
+  const UP=2, OUT=3;
+  while(q.length){
+    const [r,c,d]=q.shift();
+    for(const dc of [-1,1]){ const nc=c+dc;
+      if(stand(r,nc,d)) push(r,nc,d);
+      if(stand(r-1,nc,d) && bodyOk(r-1,c,d) && bodyOk(r-2,c,d) && bodyOk(r-2,nc,d)) push(r-1,nc,d);
+      if(bodyOk(r,nc,d) && bodyOk(r-1,c,d)){ const f=fall(r,nc,d); if(f)push(f[0],f[1],d); }
+    }
+    for(let up=1;up<=UP;up++){ if(!bodyOk(r-up,c,d))break;
+      for(let dc=-OUT;dc<=OUT;dc++){ const tr=r-up,tc=c+dc; if(!stand(tr,tc,d))continue;
+        let clear=true; const lo=Math.min(c,tc),hi=Math.max(c,tc);
+        for(let cc=lo;cc<=hi;cc++){ if(!bodyOk(tr,cc,d)||!bodyOk(r-1,cc,d)){clear=false;break;} }
+        if(clear) push(tr,tc,d);
+      } }
+    for(let dc=-OUT;dc<=OUT;dc++){ if(!dc)continue; const lo=Math.min(c,c+dc),hi=Math.max(c,c+dc);
+      let head=true; for(let cc=lo;cc<=hi;cc++){ if(!bodyOk(r-1,cc,d)){head=false;break;} } if(!head)continue;
+      for(let down=0;down<=4;down++){ const tr=r+down,tc=c+dc; if(stand(tr,tc,d)){ let cl=true; for(let rr=r;rr<=tr;rr++){ if(!bodyOk(rr,tc,d)){cl=false;break;} } if(cl){push(tr,tc,d);break;} } }
+    }
+    const nd=!d;
+    if(bodyOk(r,c,nd)&&bodyOk(r-1,c,nd)){ if(stand(r,c,nd))push(r,c,nd); else { const f=fall(r,c,nd); if(f)push(f[0],f[1],nd); } }
+  }
+  const reach=new Set();
+  for(const kk of seen){ const [r,c,dd]=kk.split(',').map(Number); const d=!!dd;
+    reach.add(r+','+c); reach.add((r-1)+','+c);
+    if(bodyOk(r-1,c,d) && bodyOk(r-2,c,d)) reach.add((r-2)+','+c);
+    if(bodyOk(r-1,c-1,d)) reach.add((r-1)+','+(c-1));
+    if(bodyOk(r-1,c+1,d)) reach.add((r-1)+','+(c+1));
+  }
+  const cellOk=(r,c)=>reach.has(r+','+c);
+  if(!cellOk(shrine[0],shrine[1])) return {ok:false};
+  let motes=0;
+  for(let r=0;r<h;r++) for(let c=0;c<w;c++){ if(g[r][c]==='o'){ if(cellOk(r,c)) motes++; else g[r][c]='.'; } }
+  return {ok:true, rows:g.map(row=>row.join('')), motes};
+}
+
+// ---- Gemini config (stored locally only) ----
+const aiCfg = { enabled:false, key:'', model:'gemini-3.5-flash', timeoutMs:30000 };
+try{ const s=localStorage.getItem('solstice_ai'); if(s) Object.assign(aiCfg, JSON.parse(s)); }catch(e){}
+function saveAiCfg(){ try{ localStorage.setItem('solstice_ai', JSON.stringify(aiCfg)); }catch(e){} }
+
+// Response shape mirrors our own level data exactly: {name, sub, tip, startDay, rows}
+const GEMINI_SCHEMA = { type:"object", properties:{
+  name:{type:"string"}, sub:{type:"string"}, tip:{type:"string"},
+  startDay:{type:"boolean"}, rows:{type:"array", items:{type:"string"}}
+}, required:["rows"] };
+
+// One real, solvable level shown to Gemini so its output matches our data format.
+const GEMINI_EXAMPLE = {
+  name:"Moonlit Crossing", sub:"Cross the gap by moonlight", tip:"Shift to NIGHT — the bridge and the moon-steps appear.",
+  startDay:true,
+  rows:[
+    "..........................",
+    "..........................",
+    "..........................",
+    "..........................",
+    ".....o....................",
+    "..........................",
+    ".....M............o.......",
+    "....MM.....o..............",
+    ".P.MMM..............E.....",
+    "########MMMMMMMM##########"
+  ]
+};
+function geminiPrompt(){
+  return [
+"You are a level designer for SOLSTICE, a 2D day/night puzzle-platformer.",
+"Design ONE brand-new level and return it as JSON with the SAME shape as the example below.",
+"",
+"TILE LEGEND (use only these characters in every row):",
+"  '#' = stone, solid in BOTH day and night (use it for the ground/floor and staircases)",
+"  'S' = sun-block, solid ONLY in DAY (vanishes at night)",
+"  'M' = moon-block, solid ONLY in NIGHT (invisible/non-solid by day — great for 'shift to reveal' steps)",
+"  'W' = water: DEADLY in day, but frozen into walkable ICE at NIGHT",
+"  '^' = spikes, always deadly (jump over them)",
+"  'o' = a collectible mote",
+"  'P' = player start (EXACTLY one), placed on the floor near the left",
+"  'E' = the Solstice Shrine / exit (EXACTLY one), on the right",
+"  '.' = empty air",
+"",
+"DESIGN RULES (must follow):",
+"  - All rows MUST be the same length. Width 20-34, height 10-12.",
+"  - A continuous solid floor ('#') along the bottom row (gaps are allowed only when bridged by 'M' or 'W').",
+"  - The level MUST be solvable: a path from P to E using jumps and Day<->Night shifts.",
+"  - The player runs, jumps about 2 tiles high and 3 tiles across, and presses SHIFT to swap Day/Night.",
+"  - Build climbable staircases as SOLID stacks rising from the floor — each step exactly 1 tile higher and 1 column over (side-by-side), so they can be climbed.",
+"  - Place 3-6 'o' motes, each within a 2-tile jump of solid footing it can actually stand on.",
+"  - Use S / M / W to make a day/night puzzle. 'M' staircases that are hidden by day and revealed by SHIFT are encouraged.",
+"  - Provide a short evocative 'name', a one-line 'sub', a one-line 'tip', and startDay:true.",
+"",
+"EXAMPLE (this is the exact JSON format to return — design a DIFFERENT level):",
+JSON.stringify(GEMINI_EXAMPLE, null, 2),
+"",
+"Return JSON only — no markdown, no commentary."
+  ].join('\n');
+}
+
+// Official @google/genai SDK, loaded lazily from a CDN (mirrors the reference project).
+let _sdk = null;
+function loadSDK(){
+  if(!_sdk) _sdk = import('https://esm.sh/@google/genai@1').then(m=>m.GoogleGenAI).catch(()=>null);
+  return _sdk;
+}
+async function geminiViaSDK(signal){
+  const GoogleGenAI = await loadSDK();
+  if(!GoogleGenAI) throw new Error('SDK unavailable');
+  const ai = new GoogleGenAI({ apiKey: aiCfg.key });
+  const stream = await ai.models.generateContentStream({
+    model: aiCfg.model || 'gemini-3.5-flash',
+    contents: geminiPrompt(),
+    config: { responseMimeType:'application/json', responseSchema:GEMINI_SCHEMA,
+              temperature:1.0, maxOutputTokens:2048, abortSignal:signal }
+  });
+  let full='';
+  for await (const chunk of stream){ if(signal.aborted) break; const p = chunk && chunk.text; if(p) full += p; }
+  return full.trim();
+}
+async function geminiViaREST(signal){
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(aiCfg.model||'gemini-3.5-flash')}:generateContent?key=${encodeURIComponent(aiCfg.key)}`;
+  const body = { contents:[{ parts:[{ text: geminiPrompt() }] }],
+    generationConfig:{ responseMimeType:"application/json", responseSchema:GEMINI_SCHEMA, temperature:1.0, maxOutputTokens:2048 } };
+  const res = await fetch(url, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body), signal });
+  if(!res.ok) throw new Error('HTTP '+res.status);
+  const data = await res.json();
+  return (data && data.candidates && data.candidates[0] && data.candidates[0].content
+    && data.candidates[0].content.parts || []).map(p=>p&&p.text||'').join('').trim();
+}
+async function geminiGenerate(){
+  if(!aiCfg.enabled || !aiCfg.key) throw new Error('AI disabled');
+  const ctrl = new AbortController();
+  const to = setTimeout(()=>ctrl.abort(), aiCfg.timeoutMs);   // generous (30s) so Gemini isn't cancelled mid-generation
+  try{
+    let text;
+    try { text = await geminiViaSDK(ctrl.signal); }           // streaming SDK first
+    catch(e){ if(ctrl.signal.aborted) throw e; text = await geminiViaREST(ctrl.signal); }  // CDN blocked? -> raw REST
+    if(!text) throw new Error('empty response');
+    const obj = JSON.parse(text);
+    if(!obj || !Array.isArray(obj.rows)) throw new Error('bad shape');
+    return obj;
+  } finally { clearTimeout(to); }
+}
+
+// ---- Level manager: pluggable strategy chain (easy to reorder/extend) ----
+const LevelManager = (()=>{
+  const order = SAMPLE_POOL.map((_,i)=>i);
+  for(let i=order.length-1;i>0;i--){ const j=(Math.random()*(i+1))|0; [order[i],order[j]]=[order[j],order[i]]; }
+  let used=0;
+  const known = [...LEVELS, ...SAMPLE_POOL];
+  let reason='';
+  function withTimeout(p,ms){ return new Promise((res,rej)=>{ const t=setTimeout(()=>rej(new Error('timeout')),ms); p.then(v=>{clearTimeout(t);res(v);},e=>{clearTimeout(t);rej(e);}); }); }
+  async function viaGemini(n){
+    const obj = await withTimeout(geminiGenerate(), aiCfg.timeoutMs+1500);
+    const v = validateLevel(obj.rows);
+    if(!v.ok) throw new Error('unsolvable output');
+    const def = {
+      name: obj.name ? String(obj.name).slice(0,42) : ('Gemini Realm '+n),
+      sub:  obj.sub  ? String(obj.sub).slice(0,80)  : 'A realm conjured by Gemini',
+      tip:  obj.tip  ? String(obj.tip).slice(0,90)  : 'Dreamed up by Google Gemini — read the light.',
+      startDay:true, rows:v.rows
+    };
+    known.push(def); return { def, source:'Gemini AI' };
+  }
+  function viaSample(){ if(used>=order.length) return null; const d=SAMPLE_POOL[order[used++]]; return { def:Object.assign({},d), source:'Sample realm' }; }
+  function viaReuse(){ const d=known[(Math.random()*known.length)|0]; return { def:Object.assign({},d,{name:d.name+' · echo'}), source:'Echo (reused)' }; }
+  async function next(n){
+    if(aiCfg.enabled && aiCfg.key){
+      try{ const r=await viaGemini(n); reason='Gemini AI generated this realm'; return r; }
+      catch(e){ reason='Gemini unavailable ('+(e&&e.message||'error')+') — using fallback'; }
+    } else { reason='AI off — using built-in realms'; }
+    const s=viaSample(); if(s){ return s; }
+    return viaReuse();
+  }
+  return { next, get reason(){return reason;}, get samplesLeft(){return order.length-used;} };
+})();
+
+// ---- AI settings panel wiring (DOM) ----
+(function wireAI(){
+  const gear=document.getElementById('ai-gear'), panel=document.getElementById('ai-panel');
+  const keyEl=document.getElementById('ai-key'), modelEl=document.getElementById('ai-model');
+  const enEl=document.getElementById('ai-enabled'), statusEl=document.getElementById('ai-status');
+  const saveBtn=document.getElementById('ai-save'), closeBtn=document.getElementById('ai-close');
+  if(!gear) return;
+  function refreshGear(){ gear.classList.toggle('on', !!(aiCfg.enabled && aiCfg.key)); }
+  function status(){
+    if(aiCfg.enabled && aiCfg.key) statusEl.textContent='AI ON — Endless realms will be generated by Gemini ('+(aiCfg.model||'gemini-3.5-flash')+').';
+    else if(aiCfg.key && !aiCfg.enabled) statusEl.textContent='Key saved, but AI is off. Tick the box to use Gemini.';
+    else statusEl.textContent='AI off — Endless Mode uses the built-in realm pool + reuse.';
+  }
+  function syncInputs(){ keyEl.value=aiCfg.key||''; modelEl.value=aiCfg.model||'gemini-3.5-flash'; enEl.checked=!!aiCfg.enabled; status(); }
+  gear.addEventListener('click', ()=>{ const show=panel.hasAttribute('hidden'); if(show){ syncInputs(); panel.removeAttribute('hidden'); } else panel.setAttribute('hidden',''); });
+  closeBtn.addEventListener('click', ()=> panel.setAttribute('hidden',''));
+  saveBtn.addEventListener('click', ()=>{
+    aiCfg.key=keyEl.value.trim(); aiCfg.model=(modelEl.value.trim()||'gemini-3.5-flash');
+    aiCfg.enabled=enEl.checked && !!aiCfg.key; saveAiCfg(); refreshGear(); status();
+    statusEl.textContent = aiCfg.enabled ? 'Saved. Gemini will weave your Endless realms ✦' : (aiCfg.key?'Saved (AI off).':'Saved. Running on built-in realms.');
+  });
+  refreshGear();
+})();
+
+// ============================================================
+//  GAME STATE
+// ============================================================
+const STATE = { TITLE:0, INTRO:1, PLAY:2, DEATH:3, CLEAR:4, WIN:5, LOADING:6 };
+let gs = STATE.TITLE;
+let levelIndex = 0;
+let L = null;
+let isDay = true;
+let visPhase = 0;        // 0 = day, 1 = night (visual, eased)
+let phaseTarget = 0;
+let cam = {x:0, y:0};
+let particles = [];
+let ambient = [];
+let stars = [];
+let totalMotes = 0, gotMotes = 0;
+let runScore = 0;                 // cumulative motes across the whole run
+let endless = false;              // endless (AI/fallback) mode after the campaign
+let endlessNum = 0;               // realm number in endless mode
+let currentDef = null;            // the def currently loaded (campaign or generated)
+let levelSource = 'Campaign';     // where the current realm came from
+let loadingT = 0;                 // loading-overlay animation clock
+let stateTimer = 0;
+let denyFlash = 0;
+let deathFade = 0;
+let clearGlow = 0;
+let shake = 0;
+let titleClock = 0;
+let shrinePulse = 0;
+
+function loadDef(def, source){
+  currentDef = def;
+  levelSource = source || 'Campaign';
+  L = parseLevel(def);
+  isDay = def.startDay !== false;
+  visPhase = isDay ? 0 : 1;
+  phaseTarget = visPhase;
+  player.x = L.start.x; player.y = L.start.y;
+  player.vx = 0; player.vy = 0; player.onGround=false;
+  player.coyote=0; player.jumpBuf=0; player.squash=1;
+  particles.length = 0;
+  buildAmbient();
+  cam.x = clamp(player.x - VW/2, 0, Math.max(0, L.pxW - VW));
+  cam.y = clamp(player.y - VH/2, 0, Math.max(0, L.pxH - VH));
+  gotMotes = 0;                   // per-level mote count
+}
+function loadLevel(i){ levelIndex = i; loadDef(LEVELS[i], 'Campaign'); }
+function startLevel(i){ loadLevel(i); gs = STATE.INTRO; stateTimer = 2.1; }
+function startDef(def, source){ loadDef(def, source); gs = STATE.INTRO; stateTimer = 2.1; }
+function restartCurrent(){ if(currentDef) loadDef(currentDef, levelSource); gs = STATE.INTRO; stateTimer = 1.2; }
+
+// ---- Endless mode (Gemini + fallback) ----
+function enterEndless(){ endless = true; endlessNum = 0; beginEndlessNext(); }
+function beginEndlessNext(){
+  endlessNum++;
+  gs = STATE.LOADING; loadingT = 0;
+  const n = endlessNum;
+  // getNext ALWAYS resolves (worst case: random reuse) -> the player is never stuck
+  LevelManager.next(n).then(res=>{
+    if(gs !== STATE.LOADING) return;       // ignore if state changed meanwhile
+    startDef(res.def, res.source);
+  }).catch(()=>{
+    if(gs !== STATE.LOADING) return;
+    startDef(Object.assign({}, LEVELS[0], {name:'Echo'}), 'Echo (reused)');  // ultimate safety net
+  });
+}
+function buildAmbient(){
+  ambient = [];
+  const n = 46;
+  for(let i=0;i<n;i++){
+    ambient.push({
+      x: Math.random()*Math.max(L.pxW, VW),
+      y: Math.random()*Math.max(L.pxH, VH),
+      r: 1 + Math.random()*2.4,
+      sp: 6 + Math.random()*16,
+      ph: Math.random()*6.28,
+      drift: 0.3 + Math.random()*0.7
+    });
+  }
+  stars = [];
+  for(let i=0;i<120;i++){
+    stars.push({ x: Math.random(), y: Math.random()*0.75, r: Math.random()*1.6+0.3, tw: Math.random()*6.28 });
+  }
+}
+
+// ============================================================
+//  HELPERS
+// ============================================================
+function clamp(v,a,b){ return v<a?a:(v>b?b:v); }
+function lerp(a,b,t){ return a+(b-a)*t; }
+function approach(v, target, delta){
+  if(v < target) return Math.min(v+delta, target);
+  if(v > target) return Math.max(v-delta, target);
+  return v;
+}
+function hexLerp(h1,h2,t){
+  const a=parseInt(h1.slice(1),16), b=parseInt(h2.slice(1),16);
+  const ar=(a>>16)&255, ag=(a>>8)&255, ab=a&255;
+  const br=(b>>16)&255, bg=(b>>8)&255, bb=b&255;
+  const r=Math.round(lerp(ar,br,t)), g=Math.round(lerp(ag,bg,t)), bl=Math.round(lerp(ab,bb,t));
+  return `rgb(${r},${g},${bl})`;
+}
+function burst(x,y,color,n,spd){
+  for(let i=0;i<n;i++){
+    const a = Math.random()*6.28, s = spd*(0.3+Math.random());
+    particles.push({x,y, vx:Math.cos(a)*s, vy:Math.sin(a)*s - 40, life:1, max:0.5+Math.random()*0.6, r:2+Math.random()*3, color});
+  }
+}
+
+// ============================================================
+//  PHASE SHIFT
+// ============================================================
+function playerTiles(){
+  const c0 = Math.floor(player.x / T), c1 = Math.floor((player.x+PW-1)/T);
+  const r0 = Math.floor(player.y / T), r1 = Math.floor((player.y+PH-1)/T);
+  return {c0,c1,r0,r1};
+}
+function wouldTrap(day){
+  const {c0,c1,r0,r1} = playerTiles();
+  for(let r=r0;r<=r1;r++) for(let c=c0;c<=c1;c++){
+    if(isSolid(L,c,r,day)) return true;
+  }
+  return false;
+}
+function tryShift(){
+  const nd = !isDay;
+  if(wouldTrap(nd)){ denyFlash = 0.4; sfx.deny(); shake = Math.max(shake, 6); return; }
+  isDay = nd;
+  phaseTarget = isDay ? 0 : 1;
+  isDay ? sfx.shiftDay() : sfx.shiftNight();
+  // ripple particles around player
+  const col = isDay ? '#ffd66b' : '#8fb6ff';
+  burst(player.x+PW/2, player.y+PH/2, col, 26, 230);
+  shake = Math.max(shake, 4);
+}
+
+// ============================================================
+//  PHYSICS  (fixed sub-steps to avoid tunneling)
+// ============================================================
+function physics(dt){
+  // ---- horizontal input ----
+  const left = keys.left, right = keys.right;
+  const accel = player.onGround ? GROUND_ACCEL : AIR_ACCEL;
+  if(left && !right){ player.vx = approach(player.vx, -RUN, accel*dt); player.face=-1; }
+  else if(right && !left){ player.vx = approach(player.vx, RUN, accel*dt); player.face=1; }
+  else { player.vx = approach(player.vx, 0, FRICTION*dt); }
+
+  // ---- jump buffer & coyote ----
+  // Refresh the buffer while the key is HELD so the player auto-jumps again the
+  // instant they land. A jump still requires ground/coyote, so holding never
+  // produces mid-air or double jumps.
+  if(keys.jump || keys.up) player.jumpBuf = JUMP_BUFFER;
+  player.jumpBuf -= dt;
+  if(player.onGround) player.coyote = COYOTE; else player.coyote -= dt;
+
+  if(player.jumpBuf > 0 && player.coyote > 0){
+    player.vy = -JUMP_V;
+    player.onGround = false;
+    player.coyote = 0; player.jumpBuf = 0;
+    player.squash = 0.72;
+    player.jumpHeld = true;
+    sfx.jump();
+    burst(player.x+PW/2, player.y+PH, '#cfe0ff', 6, 70);
+  }
+  // variable jump height
+  if(!(keys.jump || keys.up) && player.vy < 0 && player.jumpHeld){
+    player.vy *= 0.55; player.jumpHeld = false;
+  }
+  if(player.vy >= 0) player.jumpHeld = false;
+
+  // ---- gravity ----
+  player.vy += GRAV*dt;
+  if(player.vy > MAX_FALL) player.vy = MAX_FALL;
+
+  // ---- integrate X ----
+  player.x += player.vx*dt;
+  collideAxis('x');
+  // ---- integrate Y ----
+  const wasGround = player.onGround;
+  player.onGround = false;
+  player.y += player.vy*dt;
+  collideAxis('y');
+  if(player.onGround && !wasGround && player.vy === 0){
+    player.squash = 1.35; // landing squash handled by easing back
+  }
+
+  // squash easing
+  player.squash = approach(player.squash, 1, dt*4.5);
+  player.anim += dt * (Math.abs(player.vx) > 12 ? 10 : 4);
+
+  // ---- hazards ----
+  checkHazards();
+
+  // ---- motes ----
+  for(const m of L.motes){
+    if(m.got) continue;
+    const dx = (player.x+PW/2)-m.x, dy=(player.y+PH/2)-m.y;
+    if(dx*dx+dy*dy < 30*30){
+      m.got = true; gotMotes++; runScore++; sfx.collect();
+      burst(m.x, m.y, isDay ? '#ffe08a':'#9fc0ff', 14, 150);
+    }
+  }
+  // ---- shrine ----
+  if(L.shrine){
+    const dx=(player.x+PW/2)-L.shrine.x, dy=(player.y+PH/2)-L.shrine.y;
+    if(Math.abs(dx) < T*0.55 && Math.abs(dy) < T*0.7){
+      levelClear();
+    }
+  }
+}
+
+function collideAxis(axis){
+  const {c0,c1,r0,r1} = playerTiles();
+  for(let r=r0;r<=r1;r++){
+    for(let c=c0;c<=c1;c++){
+      if(!isSolid(L,c,r,isDay)) continue;
+      const tx=c*T, ty=r*T;
+      if(axis==='x'){
+        if(player.vx > 0){ player.x = tx - PW; player.vx = 0; }
+        else if(player.vx < 0){ player.x = tx + T; player.vx = 0; }
+      } else {
+        if(player.vy > 0){ player.y = ty - PH; player.vy = 0; player.onGround = true; }
+        else if(player.vy < 0){ player.y = ty + T; player.vy = 0; }
+      }
+    }
+  }
+}
+
+function checkHazards(){
+  const {c0,c1,r0,r1} = playerTiles();
+  for(let r=r0;r<=r1;r++) for(let c=c0;c<=c1;c++){
+    if(isDeadly(L,c,r,isDay)){ die(); return; }
+  }
+  if(player.y > L.pxH + 3*T) die();
+}
+
+function die(){
+  if(gs !== STATE.PLAY) return;
+  gs = STATE.DEATH; stateTimer = 1.0; deathFade = 0;
+  sfx.die(); shake = 10;
+  burst(player.x+PW/2, player.y+PH/2, '#ff7b6b', 30, 260);
+}
+function levelClear(){
+  if(gs !== STATE.PLAY) return;
+  sfx.win(); clearGlow = 1; shake = 6;
+  burst(L.shrine.x, L.shrine.y, '#fff0c0', 46, 320);
+  if(!endless && levelIndex >= LEVELS.length-1){
+    gs = STATE.WIN; stateTimer = 0;              // campaign finale -> story win (its own 2 options)
+  } else {
+    gs = STATE.CLEAR; stateTimer = 0.85;         // brief celebration, then the round-clear menu
+  }
+}
+
+// ============================================================
+//  UPDATE
+// ============================================================
+function update(dt){
+  titleClock += dt;
+  shrinePulse += dt;
+  if(denyFlash>0) denyFlash -= dt;
+  if(shake>0) shake = Math.max(0, shake - dt*40);
+  if(pressed.mute){ initAudio(); toggleMute(); }
+  // ease visual phase
+  visPhase = approach(visPhase, phaseTarget, dt/PHASE_FADE);
+
+  // ambient particles drift
+  for(const p of ambient){
+    p.ph += dt*p.drift;
+    p.y -= p.sp*dt*0.25;
+    p.x += Math.sin(p.ph)*8*dt;
+    if(p.y < -10) p.y = Math.max(L.pxH, VH)+10;
+  }
+  // event particles
+  for(let i=particles.length-1;i>=0;i--){
+    const p=particles[i];
+    p.life -= dt/p.max;
+    p.vy += 380*dt;
+    p.x += p.vx*dt; p.y += p.vy*dt;
+    if(p.life<=0) particles.splice(i,1);
+  }
+
+  if(gs === STATE.TITLE){
+    if(pressed.enter || pressed.jump){ initAudio(); runScore=0; endless=false; startLevel(0); }
+    else if(pressed.endless){ initAudio(); runScore=0; enterEndless(); }
+  }
+  else if(gs === STATE.INTRO){
+    stateTimer -= dt;
+    if(stateTimer <= 0 || pressed.jump || pressed.enter) gs = STATE.PLAY;
+    cameraFollow(dt);
+  }
+  else if(gs === STATE.PLAY){
+    if(pressed.shift) tryShift();
+    if(pressed.restart) restartCurrent();
+    physics(dt);
+    cameraFollow(dt);
+  }
+  else if(gs === STATE.DEATH){
+    stateTimer -= dt; deathFade = Math.min(1, deathFade + dt*2.2);
+    if(stateTimer <= 0) restartCurrent();        // replay the SAME realm (never regenerate on death)
+  }
+  else if(gs === STATE.CLEAR){
+    stateTimer -= dt; clearGlow = Math.max(0, clearGlow - dt*0.7);
+    cameraFollow(dt);
+    // after the brief celebration, wait for the player's choice (no auto-advance)
+    if(stateTimer <= 0){
+      if(pressed.enter || pressed.jump){ if(endless) beginEndlessNext(); else startLevel(levelIndex+1); }
+      else if(pressed.esc || pressed.restart){ gs = STATE.TITLE; endless=false; }
+    }
+  }
+  else if(gs === STATE.LOADING){
+    loadingT += dt;                               // just animate; the async getNext() will switch state
+    if(pressed.esc){ gs = STATE.TITLE; endless=false; }
+  }
+  else if(gs === STATE.WIN){
+    if(pressed.enter){ initAudio(); enterEndless(); }       // continue into the endless (AI) realms
+    else if(pressed.restart || pressed.esc){ gs = STATE.TITLE; endless=false; }
+  }
+
+  // clear per-frame pressed
+  for(const k in pressed) pressed[k] = false;
+}
+
+function cameraFollow(dt){
+  const tx = clamp(player.x+PW/2 - VW/2, 0, Math.max(0, L.pxW - VW));
+  const ty = clamp(player.y+PH/2 - VH*0.55, 0, Math.max(0, L.pxH - VH));
+  cam.x = lerp(cam.x, tx, clamp(dt*6,0,1));
+  cam.y = lerp(cam.y, ty, clamp(dt*6,0,1));
+  if(L.pxW < VW) cam.x = (L.pxW - VW)/2;
+  if(L.pxH < VH) cam.y = (L.pxH - VH)/2;
+}
+
+// ============================================================
+//  RENDER
+// ============================================================
+// palettes (day -> night)
+const SKY_TOP_D='#7fc0ff', SKY_TOP_N='#070a1e';
+const SKY_MID_D='#bfe0ff', SKY_MID_N='#141a3e';
+const SKY_BOT_D='#ffe6a8', SKY_BOT_N='#3a2c5e';
+const HILL_FAR_D='#dff0e6', HILL_FAR_N='#1b2247';
+const HILL_MID_D='#a8d8b4', HILL_MID_N='#161b3c';
+const HILL_NEAR_D='#6fae86', HILL_NEAR_N='#0e1230';
+
+function render(){
+  const t = visPhase; // 0 day .. 1 night
+  ctx.clearRect(0,0,VW,VH);
+
+  // shake offset
+  let sx=0, sy=0;
+  if(shake>0){ sx=(Math.random()*2-1)*shake; sy=(Math.random()*2-1)*shake; }
+
+  // ---- sky ----
+  const g = ctx.createLinearGradient(0,0,0,VH);
+  g.addColorStop(0, hexLerp(SKY_TOP_D,SKY_TOP_N,t));
+  g.addColorStop(0.5, hexLerp(SKY_MID_D,SKY_MID_N,t));
+  g.addColorStop(1, hexLerp(SKY_BOT_D,SKY_BOT_N,t));
+  ctx.fillStyle=g; ctx.fillRect(0,0,VW,VH);
+
+  // ---- stars (night) ----
+  if(t > 0.02){
+    ctx.save(); ctx.globalAlpha = t;
+    for(const s of stars){
+      const tw = 0.55 + 0.45*Math.sin(titleClock*2 + s.tw);
+      ctx.globalAlpha = t*tw;
+      ctx.fillStyle = '#eaf0ff';
+      ctx.beginPath(); ctx.arc(s.x*VW, s.y*VH, s.r, 0, 6.28); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // ---- sun / moon ----
+  drawCelestial(t, sx, sy);
+
+  // ---- parallax hills ----
+  drawHills(t, sx, sy);
+
+  // ---- world ----
+  ctx.save();
+  ctx.translate(-cam.x + sx, -cam.y + sy);
+
+  drawAmbient(t);
+  drawTiles(t);
+  drawMotes(t);
+  if(L.shrine) drawShrine(t);
+  drawParticles();
+  if(gs===STATE.PLAY || gs===STATE.INTRO || gs===STATE.CLEAR || gs===STATE.DEATH) drawPlayer(t);
+
+  ctx.restore();
+
+  // ---- vignette ----
+  const vg = ctx.createRadialGradient(VW/2,VH/2, VH*0.3, VW/2,VH/2, VH*0.9);
+  vg.addColorStop(0,'rgba(0,0,0,0)');
+  vg.addColorStop(1, `rgba(0,0,0,${0.28 + 0.22*t})`);
+  ctx.fillStyle=vg; ctx.fillRect(0,0,VW,VH);
+
+  // deny flash
+  if(denyFlash>0){
+    ctx.fillStyle = `rgba(255,80,80,${denyFlash*0.5})`;
+    ctx.fillRect(0,0,VW,VH);
+  }
+
+  // ---- HUD & overlays ----
+  if(gs===STATE.PLAY || gs===STATE.INTRO || gs===STATE.CLEAR) drawHUD(t);
+  if(gs===STATE.TITLE) drawTitle();
+  if(gs===STATE.INTRO) drawIntro();
+  if(gs===STATE.DEATH){ ctx.fillStyle=`rgba(8,6,16,${deathFade*0.7})`; ctx.fillRect(0,0,VW,VH);
+    centerText("…drifting back to the light", VW/2, VH/2, 30, 'rgba(255,255,255,'+deathFade+')', '600'); }
+  if(gs===STATE.CLEAR && stateTimer<=0) drawRoundClear(t);
+  if(gs===STATE.LOADING) drawLoading();
+  if(gs===STATE.WIN) drawWin();
+}
+
+function drawRoundClear(t){
+  const need = L.motes.length, all = (need>0 && gotMotes>=need);
+  ctx.save();
+  ctx.fillStyle='rgba(6,8,18,0.6)'; ctx.fillRect(0,0,VW,VH);
+  const pulse = 0.5+0.5*Math.sin(titleClock*3);
+  const grad = ctx.createLinearGradient(VW/2-160,0,VW/2+160,0);
+  grad.addColorStop(0,'#ffd76b'); grad.addColorStop(1,'#8fb6ff');
+  ctx.fillStyle=grad; ctx.textAlign='center';
+  ctx.font="800 50px 'Segoe UI', sans-serif";
+  ctx.shadowColor='rgba(255,220,150,0.35)'; ctx.shadowBlur=20;
+  ctx.fillText(endless ? ('Realm '+endlessNum+' cleared') : 'Shrine lit', VW/2, VH*0.34);
+  ctx.shadowBlur=0;
+  // motes line
+  ctx.fillStyle = all ? '#9fe0a0' : '#ffe08a';
+  ctx.font="600 22px 'Segoe UI', sans-serif";
+  ctx.fillText((all?'✦ All motes ':'Motes ')+gotMotes+' / '+need + (endless? '   ·   total '+runScore : ''), VW/2, VH*0.46);
+  // two options
+  ctx.fillStyle=`rgba(255,255,255,${0.55+0.45*pulse})`;
+  ctx.font="700 26px 'Segoe UI', sans-serif";
+  ctx.fillText('▶  ENTER — next round', VW/2, VH*0.62);
+  ctx.fillStyle='rgba(255,255,255,0.7)';
+  ctx.font="600 20px 'Segoe UI', sans-serif";
+  ctx.fillText('⌂  ESC — back to home', VW/2, VH*0.70);
+  ctx.restore();
+}
+function drawLoading(){
+  ctx.save();
+  ctx.fillStyle='rgba(6,8,18,0.74)'; ctx.fillRect(0,0,VW,VH);
+  // orbiting day/night spinner
+  const cx=VW/2, cy=VH*0.46, R=34;
+  const a=loadingT*3.2;
+  ctx.strokeStyle='rgba(255,255,255,0.12)'; ctx.lineWidth=3;
+  ctx.beginPath(); ctx.arc(cx,cy,R,0,6.28); ctx.stroke();
+  const sx2=cx+Math.cos(a)*R, sy2=cy+Math.sin(a)*R;
+  const mx=cx+Math.cos(a+Math.PI)*R, my=cy+Math.sin(a+Math.PI)*R;
+  let gl=ctx.createRadialGradient(sx2,sy2,1,sx2,sy2,16); gl.addColorStop(0,'#ffd66b'); gl.addColorStop(1,'rgba(255,214,107,0)');
+  ctx.fillStyle=gl; ctx.beginPath(); ctx.arc(sx2,sy2,16,0,6.28); ctx.fill();
+  gl=ctx.createRadialGradient(mx,my,1,mx,my,16); gl.addColorStop(0,'#8fb6ff'); gl.addColorStop(1,'rgba(143,182,255,0)');
+  ctx.fillStyle=gl; ctx.beginPath(); ctx.arc(mx,my,16,0,6.28); ctx.fill();
+  centerText('Weaving the next realm…', VW/2, VH*0.62, 26, 'rgba(255,255,255,0.92)', '700');
+  const aiOn = aiCfg.enabled && aiCfg.key;
+  centerText(aiOn ? ('Asking Gemini to dream up a new map · '+loadingT.toFixed(0)+'s') : 'Drawing from the realm pool',
+             VW/2, VH*0.69, 16, 'rgba(200,210,240,0.7)', '500');
+  if(aiOn) centerText('(falls back to a built-in realm if it takes too long)', VW/2, VH*0.745, 13, 'rgba(180,195,235,0.55)', '500');
+  ctx.restore();
+}
+
+function drawCelestial(t, sx, sy){
+  // sun fades out, moon fades in; both ride a gentle arc
+  const arc = 0.5 + 0.18*Math.sin(titleClock*0.15);
+  const cx = VW*0.78 + sx*0.3, cy = VH*0.26 + sy*0.3;
+  // SUN
+  if(t < 0.98){
+    ctx.save(); ctx.globalAlpha = 1-t;
+    const rg = ctx.createRadialGradient(cx,cy,8, cx,cy,150);
+    rg.addColorStop(0,'rgba(255,247,214,0.95)');
+    rg.addColorStop(0.3,'rgba(255,214,120,0.55)');
+    rg.addColorStop(1,'rgba(255,200,90,0)');
+    ctx.fillStyle=rg; ctx.beginPath(); ctx.arc(cx,cy,150,0,6.28); ctx.fill();
+    ctx.fillStyle='#fff3c8'; ctx.beginPath(); ctx.arc(cx,cy,42,0,6.28); ctx.fill();
+    ctx.restore();
+  }
+  // MOON
+  if(t > 0.02){
+    ctx.save(); ctx.globalAlpha = t;
+    const mx=VW*0.8+sx*0.3, my=VH*0.22+sy*0.3;
+    const rg = ctx.createRadialGradient(mx,my,6, mx,my,120);
+    rg.addColorStop(0,'rgba(220,232,255,0.5)');
+    rg.addColorStop(1,'rgba(180,200,255,0)');
+    ctx.fillStyle=rg; ctx.beginPath(); ctx.arc(mx,my,120,0,6.28); ctx.fill();
+    ctx.fillStyle='#eef3ff'; ctx.beginPath(); ctx.arc(mx,my,38,0,6.28); ctx.fill();
+    ctx.fillStyle = hexLerp(SKY_MID_D,SKY_MID_N,t);
+    ctx.globalAlpha = t*0.95;
+    ctx.beginPath(); ctx.arc(mx+14,my-10,34,0,6.28); ctx.fill();
+    ctx.restore();
+  }
+}
+
+function hillPath(amp, baseY, step, phase){
+  ctx.beginPath();
+  ctx.moveTo(-50, VH);
+  for(let x=-50; x<=VW+50; x+=step){
+    const y = baseY + Math.sin((x+phase)*0.004)*amp + Math.sin((x+phase)*0.013)*amp*0.4;
+    ctx.lineTo(x, y);
+  }
+  ctx.lineTo(VW+50, VH); ctx.closePath();
+}
+function drawHills(t, sx, sy){
+  const camx = cam.x;
+  ctx.save();
+  ctx.fillStyle = hexLerp(HILL_FAR_D,HILL_FAR_N,t);
+  hillPath(36, VH*0.62 + sy*0.2, 40, -camx*0.15); ctx.fill();
+  ctx.fillStyle = hexLerp(HILL_MID_D,HILL_MID_N,t);
+  hillPath(54, VH*0.72 + sy*0.3, 32, -camx*0.32 + 400); ctx.fill();
+  ctx.fillStyle = hexLerp(HILL_NEAR_D,HILL_NEAR_N,t);
+  hillPath(70, VH*0.82 + sy*0.4, 26, -camx*0.5 + 900); ctx.fill();
+  ctx.restore();
+}
+
+function drawAmbient(t){
+  ctx.save();
+  for(const p of ambient){
+    const a = 0.25 + 0.35*(0.5+0.5*Math.sin(p.ph));
+    ctx.globalAlpha = a * (0.6 + 0.4*t);
+    ctx.fillStyle = t>0.5 ? '#bcd2ff' : '#ffe7a0';
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.28); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function roundRect(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r,y);
+  ctx.arcTo(x+w,y,x+w,y+h,r);
+  ctx.arcTo(x+w,y+h,x,y+h,r);
+  ctx.arcTo(x,y+h,x,y,r);
+  ctx.arcTo(x,y,x+w,y,r);
+  ctx.closePath();
+}
+
+function drawTiles(t){
+  const c0 = Math.max(0, Math.floor(cam.x/T)-1);
+  const c1 = Math.min(L.cols-1, Math.floor((cam.x+VW)/T)+1);
+  const r0 = Math.max(0, Math.floor(cam.y/T)-1);
+  const r1 = Math.min(L.rows-1, Math.floor((cam.y+VH)/T)+1);
+  for(let r=r0;r<=r1;r++){
+    for(let c=c0;c<=c1;c++){
+      const ch = L.grid[r][c];
+      if(ch==='.') continue;
+      const x=c*T, y=r*T;
+      if(ch==='#') drawStone(x,y,t);
+      else if(ch==='S') drawSun(x,y,t);
+      else if(ch==='M') drawMoon(x,y,t);
+      else if(ch==='W') drawWater(x,y,t);
+      else if(ch==='^') drawSpike(x,y,t);
+    }
+  }
+}
+function drawStone(x,y,t){
+  const top = hexLerp('#8a7f76','#3a3a5c',t);
+  const bot = hexLerp('#5f574f','#23233f',t);
+  const g = ctx.createLinearGradient(0,y,0,y+T);
+  g.addColorStop(0, top); g.addColorStop(1, bot);
+  ctx.fillStyle=g; roundRect(x+1,y+1,T-2,T-2,6); ctx.fill();
+  ctx.fillStyle = hexLerp('#a89c90','#4a4a72',t);
+  roundRect(x+4,y+4,T-8,7,4); ctx.fill();
+}
+function drawSun(x,y,t){
+  // solid in day (t small), ghost at night
+  const solid = isDay;
+  ctx.save();
+  if(solid){
+    const g=ctx.createLinearGradient(0,y,0,y+T);
+    g.addColorStop(0,'#ffe49a'); g.addColorStop(1,'#f7b15a');
+    ctx.fillStyle=g; roundRect(x+1,y+1,T-2,T-2,8); ctx.fill();
+    ctx.strokeStyle='rgba(255,240,200,0.9)'; ctx.lineWidth=2; roundRect(x+3,y+3,T-6,T-6,6); ctx.stroke();
+    // sun glyph
+    ctx.fillStyle='rgba(255,255,255,0.85)';
+    ctx.beginPath(); ctx.arc(x+T/2,y+T/2,7,0,6.28); ctx.fill();
+    ctx.strokeStyle='rgba(255,255,255,0.7)'; ctx.lineWidth=2;
+    for(let i=0;i<8;i++){ const a=i*0.785; ctx.beginPath();
+      ctx.moveTo(x+T/2+Math.cos(a)*11, y+T/2+Math.sin(a)*11);
+      ctx.lineTo(x+T/2+Math.cos(a)*15, y+T/2+Math.sin(a)*15); ctx.stroke(); }
+    // glow
+    ctx.globalAlpha=0.25; ctx.fillStyle='#ffd66b';
+    roundRect(x-3,y-3,T+6,T+6,10); ctx.fill();
+  } else {
+    ctx.globalAlpha = 0.16*(1-visPhase) + 0.12;
+    ctx.strokeStyle='#ffd66b'; ctx.lineWidth=2;
+    ctx.setLineDash([6,5]); roundRect(x+4,y+4,T-8,T-8,7); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha=0.22; ctx.fillStyle='#ffd66b';
+    ctx.beginPath(); ctx.arc(x+T/2,y+T/2,5,0,6.28); ctx.fill();
+  }
+  ctx.restore();
+}
+function drawMoon(x,y,t){
+  const solid = !isDay;
+  ctx.save();
+  if(solid){
+    const g=ctx.createLinearGradient(0,y,0,y+T);
+    g.addColorStop(0,'#6f86d6'); g.addColorStop(1,'#3a4a9e');
+    ctx.fillStyle=g; roundRect(x+1,y+1,T-2,T-2,8); ctx.fill();
+    ctx.strokeStyle='rgba(190,210,255,0.9)'; ctx.lineWidth=2; roundRect(x+3,y+3,T-6,T-6,6); ctx.stroke();
+    ctx.fillStyle='rgba(225,235,255,0.92)';
+    ctx.beginPath(); ctx.arc(x+T/2+3,y+T/2,9,0,6.28); ctx.fill();
+    ctx.fillStyle = '#46569e';
+    ctx.beginPath(); ctx.arc(x+T/2+8,y+T/2-3,8,0,6.28); ctx.fill();
+    ctx.globalAlpha=0.25; ctx.fillStyle='#8fb6ff';
+    roundRect(x-3,y-3,T+6,T+6,10); ctx.fill();
+  } else {
+    ctx.globalAlpha = 0.16*visPhase + 0.12;
+    ctx.strokeStyle='#8fb6ff'; ctx.lineWidth=2;
+    ctx.setLineDash([6,5]); roundRect(x+4,y+4,T-8,T-8,7); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha=0.22; ctx.fillStyle='#8fb6ff';
+    ctx.beginPath(); ctx.arc(x+T/2+2,y+T/2,5,0,6.28); ctx.fill();
+  }
+  ctx.restore();
+}
+function drawWater(x,y,t){
+  ctx.save();
+  if(isDay){
+    // deadly water — wavy translucent
+    const g=ctx.createLinearGradient(0,y,0,y+T);
+    g.addColorStop(0,'rgba(90,160,230,0.7)'); g.addColorStop(1,'rgba(40,90,170,0.85)');
+    ctx.fillStyle=g; ctx.fillRect(x,y,T,T);
+    ctx.strokeStyle='rgba(220,245,255,0.7)'; ctx.lineWidth=2;
+    ctx.beginPath();
+    for(let i=0;i<=T;i+=4){
+      const yy=y+5+Math.sin((x+i)*0.15 + titleClock*3)*3;
+      i===0?ctx.moveTo(x+i,yy):ctx.lineTo(x+i,yy);
+    }
+    ctx.stroke();
+  } else {
+    // ice — solid
+    const g=ctx.createLinearGradient(0,y,0,y+T);
+    g.addColorStop(0,'#cfe6ff'); g.addColorStop(1,'#8fb4e0');
+    ctx.fillStyle=g; roundRect(x+1,y+1,T-2,T-2,5); ctx.fill();
+    ctx.strokeStyle='rgba(255,255,255,0.8)'; ctx.lineWidth=1.5;
+    ctx.beginPath(); ctx.moveTo(x+8,y+6); ctx.lineTo(x+18,y+20); ctx.lineTo(x+12,y+34); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x+T-10,y+8); ctx.lineTo(x+T-20,y+26); ctx.stroke();
+  }
+  ctx.restore();
+}
+function drawSpike(x,y,t){
+  ctx.save();
+  ctx.fillStyle = hexLerp('#3a3340','#15131f',t);
+  ctx.fillRect(x,y+T-10,T,10);
+  ctx.fillStyle = hexLerp('#6b6470','#2a2740',t);
+  const n=3, w=T/n;
+  for(let i=0;i<n;i++){
+    ctx.beginPath();
+    ctx.moveTo(x+i*w, y+T);
+    ctx.lineTo(x+i*w+w/2, y+T-26);
+    ctx.lineTo(x+(i+1)*w, y+T);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.strokeStyle='rgba(255,255,255,0.18)'; ctx.lineWidth=1;
+  for(let i=0;i<n;i++){ ctx.beginPath(); ctx.moveTo(x+i*w+w/2,y+T-26); ctx.lineTo(x+i*w+w/2-3,y+T); ctx.stroke(); }
+  ctx.restore();
+}
+
+function drawMotes(t){
+  for(const m of L.motes){
+    if(m.got) continue;
+    m.bob += 0.05;
+    const yy = m.y + Math.sin(m.bob)*4;
+    ctx.save();
+    const col = t>0.5 ? '#bcd6ff' : '#ffe08a';
+    const gl = ctx.createRadialGradient(m.x,yy,1, m.x,yy,18);
+    gl.addColorStop(0, col); gl.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.globalAlpha=0.85; ctx.fillStyle=gl;
+    ctx.beginPath(); ctx.arc(m.x,yy,18,0,6.28); ctx.fill();
+    ctx.globalAlpha=1; ctx.fillStyle='#fffdf2';
+    ctx.beginPath(); ctx.arc(m.x,yy,5,0,6.28); ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawShrine(t){
+  const x=L.shrine.x, y=L.shrine.y;
+  const pulse = 0.5+0.5*Math.sin(shrinePulse*2);
+  ctx.save();
+  // beam
+  const beam = ctx.createLinearGradient(0,y-T*3,0,y+T);
+  const bc = t>0.5 ? '143,182,255' : '255,214,120';
+  beam.addColorStop(0,`rgba(${bc},0)`);
+  beam.addColorStop(1,`rgba(${bc},${0.18+0.12*pulse})`);
+  ctx.fillStyle=beam;
+  ctx.beginPath(); ctx.moveTo(x-T*0.5,y+T*0.5); ctx.lineTo(x+T*0.5,y+T*0.5);
+  ctx.lineTo(x+T*0.9,y-T*3); ctx.lineTo(x-T*0.9,y-T*3); ctx.closePath(); ctx.fill();
+  // halo
+  const gl=ctx.createRadialGradient(x,y,4,x,y,T*1.3);
+  gl.addColorStop(0,`rgba(${bc},${0.6+0.3*pulse})`);
+  gl.addColorStop(1,`rgba(${bc},0)`);
+  ctx.fillStyle=gl; ctx.beginPath(); ctx.arc(x,y,T*1.3,0,6.28); ctx.fill();
+  // sundial ring
+  ctx.strokeStyle = t>0.5? '#cfe0ff':'#fff0c8'; ctx.lineWidth=3;
+  ctx.beginPath(); ctx.arc(x,y,18+pulse*2,0,6.28); ctx.stroke();
+  ctx.lineWidth=2; ctx.beginPath(); ctx.arc(x,y,11,0,6.28); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x,y-22); ctx.lineTo(x,y+22); ctx.moveTo(x-22,y); ctx.lineTo(x+22,y); ctx.stroke();
+  // pedestal
+  ctx.fillStyle = hexLerp('#7a6f64','#2c2c4c',t);
+  roundRect(x-16,y+18,32,14,4); ctx.fill();
+  ctx.restore();
+}
+
+function drawPlayer(t){
+  const x=player.x, y=player.y;
+  const sq = player.squash;
+  const w = PW/sq, h = PH*sq;
+  const cx = x+PW/2, by = y+PH;
+  ctx.save();
+  // shadow
+  ctx.globalAlpha=0.25; ctx.fillStyle='#000';
+  ctx.beginPath(); ctx.ellipse(cx, by, PW*0.5, 6, 0, 0, 6.28); ctx.fill();
+  ctx.globalAlpha=1;
+
+  // body (cloaked keeper)
+  const bodyTop = hexLerp('#e9efff','#2a3260',t);
+  const bodyBot = hexLerp('#c7d2f5','#171d40',t);
+  const bg = ctx.createLinearGradient(0,by-h,0,by);
+  bg.addColorStop(0, bodyTop); bg.addColorStop(1, bodyBot);
+  ctx.fillStyle=bg;
+  const bx = cx - w/2;
+  roundRect(bx, by-h, w, h, 10); ctx.fill();
+  // hood
+  ctx.fillStyle = hexLerp('#d6e0ff','#39406f',t);
+  ctx.beginPath(); ctx.arc(cx, by-h+10, w*0.42, Math.PI, 0); ctx.fill();
+  // face shadow
+  ctx.fillStyle='rgba(10,10,30,0.55)';
+  ctx.beginPath(); ctx.arc(cx + player.face*2, by-h+13, w*0.26, 0, 6.28); ctx.fill();
+  // glowing core eyes
+  const eyeCol = t>0.5 ? '#9fc4ff' : '#ffdf8c';
+  ctx.fillStyle=eyeCol;
+  ctx.beginPath(); ctx.arc(cx+player.face*3, by-h+13, 2.6, 0,6.28); ctx.fill();
+
+  // the orb of light the keeper carries
+  const ox = cx + player.face*(w*0.5+8);
+  const oy = by - h*0.55 + Math.sin(player.anim*0.5)*2;
+  const orbCol = t>0.5 ? '143,182,255' : '255,214,120';
+  const og = ctx.createRadialGradient(ox,oy,1, ox,oy,22);
+  og.addColorStop(0,`rgba(${orbCol},1)`); og.addColorStop(0.4,`rgba(${orbCol},0.6)`); og.addColorStop(1,`rgba(${orbCol},0)`);
+  ctx.fillStyle=og; ctx.beginPath(); ctx.arc(ox,oy,22,0,6.28); ctx.fill();
+  ctx.fillStyle='#fffdf5'; ctx.beginPath(); ctx.arc(ox,oy,5,0,6.28); ctx.fill();
+  ctx.restore();
+}
+
+function drawParticles(){
+  for(const p of particles){
+    ctx.globalAlpha = clamp(p.life,0,1);
+    ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(p.x,p.y,p.r*clamp(p.life,0.2,1),0,6.28); ctx.fill();
+  }
+  ctx.globalAlpha=1;
+}
+
+// ---- text helpers ----
+function centerText(txt,x,y,size,color,weight='700',font="'Segoe UI', system-ui, sans-serif"){
+  ctx.fillStyle=color; ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.font=`${weight} ${size}px ${font}`;
+  ctx.fillText(txt,x,y);
+}
+
+function drawSunIcon(cx,cy,r,alpha){
+  ctx.save(); ctx.globalAlpha=alpha;
+  ctx.strokeStyle='#ffd66b'; ctx.lineWidth=1.6;
+  for(let i=0;i<8;i++){ const a=i*Math.PI/4; ctx.beginPath();
+    ctx.moveTo(cx+Math.cos(a)*(r+2.5), cy+Math.sin(a)*(r+2.5));
+    ctx.lineTo(cx+Math.cos(a)*(r+5),   cy+Math.sin(a)*(r+5)); ctx.stroke(); }
+  ctx.fillStyle='#ffdf8c'; ctx.beginPath(); ctx.arc(cx,cy,r,0,6.28); ctx.fill();
+  ctx.restore();
+}
+function drawMoonIcon(cx,cy,r,alpha){
+  ctx.save(); ctx.globalAlpha=alpha;
+  ctx.fillStyle='#cdd9ff'; ctx.beginPath(); ctx.arc(cx,cy,r,0,6.28); ctx.fill();
+  ctx.fillStyle='rgba(96,116,176,0.55)';                 // soft craters (no compositing -> no canvas holes)
+  ctx.beginPath(); ctx.arc(cx-r*0.32, cy-r*0.18, r*0.30, 0, 6.28); ctx.fill();
+  ctx.beginPath(); ctx.arc(cx+r*0.34, cy+r*0.28, r*0.22, 0, 6.28); ctx.fill();
+  ctx.beginPath(); ctx.arc(cx+r*0.12, cy-r*0.42, r*0.15, 0, 6.28); ctx.fill();
+  ctx.restore();
+}
+function drawHUD(t){
+  // mote counter
+  ctx.save();
+  ctx.globalAlpha=0.92;
+  const pad=20;
+  // level name (+ realm source in endless)
+  ctx.textAlign='left'; ctx.textBaseline='top';
+  ctx.fillStyle='rgba(255,255,255,0.85)';
+  ctx.font="600 22px 'Segoe UI', system-ui, sans-serif";
+  const title = endless ? ('Endless · Realm '+endlessNum) : (currentDef ? currentDef.name : '');
+  ctx.fillText(title, pad, pad);
+  if(endless || levelSource!=='Campaign'){
+    const isAI = levelSource==='Gemini AI';
+    ctx.fillStyle = isAI ? '#9fe0a0' : (levelSource==='Sample realm' ? '#bcd6ff' : '#d8c0ff');
+    ctx.font="600 13px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText((isAI?'✦ ':'')+levelSource, pad, pad+28);
+  }
+  // motes (this realm)
+  const need = L.motes.length;
+  ctx.fillStyle = t>0.5 ? '#bcd6ff':'#ffe08a';
+  ctx.beginPath(); ctx.arc(VW-pad-92, pad+14, 7,0,6.28); ctx.fill();
+  ctx.fillStyle='rgba(255,255,255,0.9)'; ctx.textAlign='left';
+  ctx.font="600 20px 'Segoe UI', system-ui, sans-serif";
+  ctx.fillText(`${gotMotes} / ${need}`, VW-pad-74, pad+4);
+  if(endless){ ctx.fillStyle='rgba(255,255,255,0.55)'; ctx.font="500 13px 'Segoe UI', sans-serif";
+    ctx.fillText('total '+runScore, VW-pad-74, pad+28); }
+  // phase indicator pill (sun ☀ on the left, moon ☾ on the right, sliding knob)
+  const px=VW/2-66, py=pad-2, pw=132, ph=30, cyP=py+ph/2;
+  ctx.fillStyle='rgba(10,12,28,0.38)';
+  roundRect(px,py,pw,ph,15); ctx.fill();
+  drawSunIcon(px+19, cyP, 8.5, isDay ? 1 : 0.3);
+  drawMoonIcon(px+pw-19, cyP, 8.5, !isDay ? 1 : 0.3);
+  const knobX = px+30 + (pw-60)*visPhase;     // slides between the two icons
+  ctx.save();
+  ctx.shadowColor = isDay ? 'rgba(255,214,107,0.8)' : 'rgba(143,182,255,0.8)'; ctx.shadowBlur=10;
+  ctx.fillStyle = isDay ? '#ffd66b' : '#8fb6ff';
+  ctx.beginPath(); ctx.arc(knobX, cyP, 5.5, 0, 6.28); ctx.fill();
+  ctx.restore();
+  // controls hint
+  ctx.fillStyle='rgba(255,255,255,0.5)'; ctx.textAlign='center'; ctx.font="500 14px 'Segoe UI', sans-serif";
+  ctx.fillText('←/→ move   ·   SPACE jump   ·   SHIFT change time   ·   R restart', VW/2, VH-26);
+  ctx.restore();
+}
+
+let titleParticleInit=false;
+function drawTitle(){
+  // cycle background phase slowly on title
+  phaseTarget = 0.5+0.5*Math.sin(titleClock*0.35);
+  visPhase = phaseTarget;
+  const t=visPhase;
+  // title card
+  ctx.save();
+  ctx.textAlign='center';
+  // glow title
+  const grad = ctx.createLinearGradient(VW/2-260,0,VW/2+260,0);
+  grad.addColorStop(0,'#ffd76b'); grad.addColorStop(0.5,'#fff'); grad.addColorStop(1,'#8fb6ff');
+  ctx.fillStyle=grad;
+  ctx.font="800 96px 'Segoe UI', system-ui, sans-serif";
+  ctx.shadowColor='rgba(255,220,150,0.5)'; ctx.shadowBlur=30;
+  ctx.fillText('SOLSTICE', VW/2, VH*0.34);
+  ctx.shadowBlur=0;
+  ctx.fillStyle='rgba(255,255,255,0.8)';
+  ctx.font="400 26px 'Segoe UI', system-ui, sans-serif";
+  ctx.fillText('A Game of Light & Time', VW/2, VH*0.46);
+
+  // prompt
+  const blink = 0.5+0.5*Math.sin(titleClock*3);
+  ctx.fillStyle=`rgba(255,255,255,${0.4+0.5*blink})`;
+  ctx.font="600 24px 'Segoe UI', sans-serif";
+  ctx.fillText('Press  ENTER  to begin', VW/2, VH*0.57);
+  const aiOn = aiCfg.enabled && aiCfg.key;
+  ctx.fillStyle = aiOn ? 'rgba(159,224,160,0.95)' : 'rgba(255,255,255,0.55)';
+  ctx.font="600 17px 'Segoe UI', sans-serif";
+  ctx.fillText('Press  E  for Endless Mode' + (aiOn ? '  ✦ Gemini AI realms ON' : '  (built-in realms · ✦ AI to enable Gemini)'), VW/2, VH*0.64);
+
+  ctx.fillStyle='rgba(255,255,255,0.6)';
+  ctx.font="500 17px 'Segoe UI', sans-serif";
+  ctx.fillText('←/→ or A/D : move      SPACE/W : jump      SHIFT : change time (Day↔Night)', VW/2, VH*0.75);
+  ctx.fillText('You are the Sunkeeper. The longest day has stalled. Restore the cycle.', VW/2, VH*0.81);
+  ctx.fillStyle='rgba(255,255,255,0.35)';
+  ctx.font="500 14px 'Segoe UI', sans-serif";
+  ctx.fillText('DEV June Solstice Game Jam 2026', VW/2, VH*0.93);
+  ctx.restore();
+}
+
+function drawIntro(){
+  const a = clamp(stateTimer>1.0 ? (2.1-stateTimer)/0.4 : stateTimer/1.0, 0, 1);
+  const def = currentDef || LEVELS[levelIndex];        // use the ACTUAL loaded realm (campaign or AI/sample)
+  const name = endless ? ('Realm ' + endlessNum + (def && def.name ? ' · ' + def.name : '')) : (def ? def.name : '');
+  ctx.save();
+  ctx.fillStyle=`rgba(6,8,18,${0.45*a})`; ctx.fillRect(0,0,VW,VH);
+  ctx.globalAlpha=a;
+  centerText(name, VW/2, VH*0.42, endless?44:52, '#fff', '800');
+  if(def && def.sub) centerText(def.sub, VW/2, VH*0.52, 24, 'rgba(255,255,255,0.8)', '400');
+  if(def && def.tip)
+    centerText('✦ ' + def.tip + ' ✦', VW/2, VH*0.6, 17, 'rgba(255,225,150,0.85)', '500');
+  ctx.restore();
+}
+
+function drawWin(){
+  const t=visPhase;
+  ctx.save();
+  ctx.fillStyle='rgba(6,8,20,0.55)'; ctx.fillRect(0,0,VW,VH);
+  const grad = ctx.createLinearGradient(VW/2-200,0,VW/2+200,0);
+  grad.addColorStop(0,'#ffd76b'); grad.addColorStop(1,'#8fb6ff');
+  ctx.fillStyle=grad; ctx.textAlign='center';
+  ctx.font="800 64px 'Segoe UI', sans-serif";
+  ctx.shadowColor='rgba(255,220,150,0.4)'; ctx.shadowBlur=24;
+  ctx.fillText('THE SUN RISES', VW/2, VH*0.32); ctx.shadowBlur=0;
+  ctx.fillStyle='rgba(255,255,255,0.86)'; ctx.font="400 23px 'Segoe UI', sans-serif";
+  ctx.fillText('You lit every Shrine. Day and night turn once more —', VW/2, VH*0.45);
+  ctx.fillText('and the longest day finally bends toward dusk.', VW/2, VH*0.51);
+  centerText(`Sun motes gathered this run: ${runScore}`, VW/2, VH*0.61, 24, '#ffe08a', '700');
+  const aiOn = aiCfg.enabled && aiCfg.key;
+  centerText('But the solstice never truly ends…', VW/2, VH*0.69, 18, 'rgba(220,228,255,0.8)', '500');
+  const blink=0.5+0.5*Math.sin(titleClock*3);
+  ctx.fillStyle=`rgba(255,235,170,${0.5+0.5*blink})`; ctx.font="700 24px 'Segoe UI', sans-serif";
+  ctx.fillText('Press ENTER — enter the Endless Solstice', VW/2, VH*0.79);
+  ctx.fillStyle='rgba(255,255,255,0.55)'; ctx.font="500 15px 'Segoe UI', sans-serif";
+  ctx.fillText(aiOn ? 'New realms dreamed up by Gemini AI · ESC for title'
+                    : 'Endless realms from the built-in pool · enable Gemini in ✦ AI · ESC for title', VW/2, VH*0.855);
+  ctx.restore();
+}
+
+// ============================================================
+//  MAIN LOOP (fixed timestep)
+// ============================================================
+let last = performance.now();
+let acc = 0;
+const STEP = 1/120;
+// compute total motes across all levels once (for the running counter denominator we use per-run)
+(function computeTotal(){
+  totalMotes = 0;
+  for(const def of LEVELS){
+    const w = def.rows.reduce((m,r)=>Math.max(m,r.length),0);
+    for(const row of def.rows){ for(const ch of row.padEnd(w,'.')) if(ch==='o') totalMotes++; }
+  }
+})();
+
+// preload first level for title background
+loadLevel(0);
+gs = STATE.TITLE;
+
+function frame(now){
+  let dt = (now - last)/1000; last = now;
+  if(dt > 0.25) dt = 0.25;       // avoid spiral after tab switch
+  acc += dt;
+  let steps=0;
+  while(acc >= STEP && steps < 8){
+    update(STEP);
+    acc -= STEP; steps++;
+  }
+  render();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+})();
+</script>
+<script>
+document.addEventListener('keydown', function(e) {
+  if (e.key === 'Escape' && window.parent !== window) {
+    window.parent.postMessage({ type: 'close-fullscreen' }, '*');
+  }
+});
+</script>
+<!-- broken-img-handler -->
+<script>
+(function(){
+  if(window.__brokenImgHandler)return;
+  window.__brokenImgHandler=true;
+  var MAX=5,DELAYS=[2000,4000,8000,16000,32000];
+  document.addEventListener('error',function(e){
+    var img=e.target;
+    if(!img||img.tagName!=='IMG')return;
+    var liveSrc=img.getAttribute('src');
+    var src=img.dataset.haOriginalSrc||liveSrc;
+    if(!src)return;
+    if(img.dataset.haOriginalSrc&&liveSrc&&liveSrc!==img.dataset.haOriginalSrc&&liveSrc.indexOf('_r=')<0){src=liveSrc;img.dataset.haOriginalSrc=src;img.dataset.haRetryCount='0'}
+    else if(!img.dataset.haOriginalSrc){img.dataset.haOriginalSrc=src}
+    var attempt=parseInt(img.dataset.haRetryCount||'0',10);
+    if(img.dataset.haPhId){var old=document.getElementById(img.dataset.haPhId);if(old)old.remove()}
+    var ph=document.createElement('div');
+    ph.className='ha-img-placeholder'+(attempt>=MAX?' ha-failed':'');
+    ph.id='ha-ph-'+Math.random().toString(36).slice(2,9);
+    var w=img.getAttribute('width');var h=img.getAttribute('height');
+    if(w)ph.style.width=w+(isNaN(Number(w))?'':'px');
+    else if(img.style.width)ph.style.width=img.style.width;
+    else if(img.width>1)ph.style.width=img.width+'px';
+    if(h)ph.style.height=h+(isNaN(Number(h))?'':'px');
+    else if(img.style.height)ph.style.height=img.style.height;
+    else if(img.height>1)ph.style.height=img.height+'px';
+    ph.textContent=attempt>=MAX?'Image unavailable':'Loading image\u2026';
+    img.dataset.haPhId=ph.id;
+    if(img.dataset.haOrigDisplay==null)img.dataset.haOrigDisplay=img.style.display||'';
+    img.style.display='none';
+    img.insertAdjacentElement('afterend',ph);
+    if(attempt<MAX){
+      img.dataset.haRetryCount=String(attempt+1);
+      setTimeout(function(){
+        if(!img.isConnected)return;
+        if(img.dataset.haOriginalSrc!==src)return;
+        if(img.complete&&img.naturalWidth>0)return;
+        var curSrc=img.getAttribute('src');
+        if(curSrc&&curSrc.indexOf(src)!==0)return;
+        var fresh=src+(src.indexOf('?')>=0?'&':'?')+'_r='+(attempt+1)+'_'+Date.now();
+        img.src=fresh;
+      },DELAYS[attempt]);
+    }
+  },true);
+  document.addEventListener('load',function(e){
+    var img=e.target;
+    if(!img||img.tagName!=='IMG')return;
+    if(img.dataset.haPhId){
+      var ph=document.getElementById(img.dataset.haPhId);
+      if(ph)ph.remove();
+      delete img.dataset.haPhId;
+      img.style.display=img.dataset.haOrigDisplay||'';
+      delete img.dataset.haOrigDisplay;
+      delete img.dataset.haOriginalSrc;
+      delete img.dataset.haRetryCount;
+    }
+  },true);
+})();
+</script>
+</body>
+</html>
